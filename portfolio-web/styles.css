@@ -148,3 +148,39 @@ footer { padding-block: 32px; border-top: 1px solid var(--border); color: var(--
   .project-top { align-items: start; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.picker-block { display: grid; gap: 10px; }
+.picker-label { color: var(--muted); font-size: .82rem; font-weight: 600; }
+.service-picker { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.svc-chip {
+  text-align: left; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--border); background: rgba(7, 11, 20, .7);
+  color: var(--text); font: 600 .8rem/1.3 "Plus Jakarta Sans", system-ui, sans-serif;
+  cursor: pointer; transition: border-color .18s ease, background .18s ease, transform .15s ease;
+}
+.svc-chip:hover { border-color: rgba(56, 189, 248, .55); transform: translateY(-1px); }
+.svc-chip.selected {
+  border-color: var(--cyan); background: rgba(56, 189, 248, .15);
+  color: #e0f2fe; box-shadow: 0 0 16px rgba(56, 189, 248, .18);
+}
+.svc-chip.selected::before { content: "✓ "; color: var(--green); font-weight: 800; }
+.zalo-btn {
+  background: rgba(16, 185, 129, .14) !important;
+  border: 1px solid rgba(16, 185, 129, .45) !important;
+  color: #6ee7b7 !important;
+}
+.zalo-btn:hover { background: rgba(16, 185, 129, .24) !important; }
+.mail-picker { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.mail-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.mail-chip {
+  padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border);
+  background: rgba(15, 23, 42, .85); color: var(--text); font-size: .78rem; font-weight: 600;
+  cursor: pointer; transition: border-color .18s ease, color .18s ease;
+}
+.mail-chip:hover { border-color: var(--cyan); color: var(--cyan); }
+.send-status { font-size: .84rem; font-weight: 600; min-height: 20px; color: var(--green); }
+.send-status.err { color: var(--red); }
+@media (max-width: 650px) {
+  .form-row, .service-picker { grid-template-columns: 1fr; }
+}

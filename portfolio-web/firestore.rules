@@ -1,0 +1,186 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: inquiries
+// Document ID: auto-generated inquiryId
+// Access: Public unauthenticated create (strictly validated); Admin-only read/update/delete.
+// Contains PII (client name, contact) - NEVER publicly readable.
+// Fields:
+//   - name: string (required, 1..120 chars) - Client or sender name
+//   - contact: string (required, 1..160 chars) - Email, Zalo, or contact handle
+//   - services: string (required, 0..400 chars) - Selected service(s)
+//   - deadline: string (required, 0..120 chars) - Desired deadline
+//   - notes: string (required, 0..2000 chars) - Project brief / notes
+//   - status: string (required, 'new' on create; enum on admin update)
+//   - createdAt: timestamp (required, == request.time on create, immutable on update)
+//   - updatedAt: timestamp (optional, admin update only)
+//   - adminNote: string (optional, 0..2000 chars, admin update only)
+//
+// Collection: projects
+// Document ID: projectCode (e.g., "DB-DEMO-01", 1..64 chars)
+// Access: Public `get` by exact projectCode (non-PII progress status only);
+//         Admin-only `list`, `create`, `update`, `delete`.
+// IMPORTANT: Do NOT store sensitive PII (emails, phone numbers, private links) in `projects`.
+// Fields:
+//   - code: string (required, matches document ID projectCode, 1..64 chars, immutable)
+//   - title: map { vi: string(1..200), en: string(1..200) } OR string(1..200) (required)
+//   - client: string (required, 1..120 chars) - Display label (non-PII)
+//   - category: map { vi: string(1..120), en: string(1..120) } OR string(1..120) (required)
+//   - progress: number (required, 0..100) - Completion percentage
+//   - completedUnits: number (required, 0..1000000)
+//   - totalUnits: number (required, 0..1000000)
+//   - unitLabel: map { vi: string(1..60), en: string(1..60) } OR string(1..60) (required)
+//   - status: string (required, enum: 'pending', 'in_progress', 'review', 'completed', 'paused', 'cancelled')
+//   - currentStage: int (required, 1..4)
+//   - deadline: string (required, 0..120 chars)
+//   - updatedAt: timestamp OR string(0..64 chars) (required)
+//   - createdAt: timestamp OR string(0..64 chars) (optional, immutable once set)
+//   - logs: list (required, 0..100 items) - Progress log entries
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'duybaodt26112008@gmail.com';
+    }
+
+    function isStringInRange(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen;
+    }
+
+    function isValidLocalizedText(val, minLen, maxLen) {
+      return isStringInRange(val, minLen, maxLen) ||
+             (val is map &&
+              val.keys().hasOnly(['vi', 'en']) &&
+              val.keys().hasAll(['vi', 'en']) &&
+              isStringInRange(val.vi, minLen, maxLen) &&
+              isStringInRange(val.en, minLen, maxLen));
+    }
+
+    function isValidTimestampOrDateString(val) {
+      return val is timestamp || isStringInRange(val, 0, 64);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidInquiryCore(data) {
+      return isStringInRange(data.name, 1, 120) &&
+             isStringInRange(data.contact, 1, 160) &&
+             isStringInRange(data.services, 0, 400) &&
+             isStringInRange(data.deadline, 0, 120) &&
+             isStringInRange(data.notes, 0, 2000);
+    }
+
+    function isValidInquiryCreate(data) {
+      return data.keys().hasOnly([
+               'name', 'contact', 'services', 'deadline', 'notes', 'status', 'createdAt'
+             ]) &&
+             data.keys().hasAll([
+               'name', 'contact', 'services', 'deadline', 'notes', 'status', 'createdAt'
+             ]) &&
+             isValidInquiryCore(data) &&
+             data.status == 'new' &&
+             data.createdAt == request.time;
+    }
+
+    function isValidInquiryUpdate(data) {
+      return data.keys().hasOnly([
+               'name', 'contact', 'services', 'deadline', 'notes',
+               'status', 'createdAt', 'updatedAt', 'adminNote'
+             ]) &&
+             data.keys().hasAll([
+               'name', 'contact', 'services', 'deadline', 'notes', 'status', 'createdAt'
+             ]) &&
+             isValidInquiryCore(data) &&
+             data.status is string &&
+             data.status in ['new', 'reviewed', 'replied', 'in_progress', 'completed', 'archived'] &&
+             data.createdAt is timestamp &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+             (!('adminNote' in data) || isStringInRange(data.adminNote, 0, 2000));
+    }
+
+    function isValidProject(data, projectCode) {
+      return data.keys().hasOnly([
+               'code', 'title', 'client', 'category', 'progress',
+               'completedUnits', 'totalUnits', 'unitLabel', 'status',
+               'currentStage', 'deadline', 'updatedAt', 'createdAt', 'logs'
+             ]) &&
+             data.keys().hasAll([
+               'code', 'title', 'client', 'category', 'progress',
+               'completedUnits', 'totalUnits', 'unitLabel', 'status',
+               'currentStage', 'deadline', 'updatedAt', 'logs'
+             ]) &&
+             isStringInRange(projectCode, 1, 64) &&
+             data.code == projectCode &&
+             isValidLocalizedText(data.title, 1, 200) &&
+             isStringInRange(data.client, 1, 120) &&
+             isValidLocalizedText(data.category, 1, 120) &&
+             data.progress is number && data.progress >= 0 && data.progress <= 100 &&
+             data.completedUnits is number && data.completedUnits >= 0 && data.completedUnits <= 1000000 &&
+             data.totalUnits is number && data.totalUnits >= 0 && data.totalUnits <= 1000000 &&
+             isValidLocalizedText(data.unitLabel, 1, 60) &&
+             data.status is string &&
+             data.status in ['pending', 'in_progress', 'review', 'completed', 'paused', 'cancelled'] &&
+             data.currentStage is int && data.currentStage >= 1 && data.currentStage <= 4 &&
+             isStringInRange(data.deadline, 0, 120) &&
+             isValidTimestampOrDateString(data.updatedAt) &&
+             (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
+             data.logs is list && data.logs.size() <= 100;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Job inquiries submitted by public visitors; private to Admin after creation.
+    match /inquiries/{inquiryId} {
+      allow create: if isValidInquiryCreate(request.resource.data);
+      allow read: if isAdmin();
+      allow update: if isAdmin() &&
+                       isValidInquiryUpdate(request.resource.data) &&
+                       request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+    }
+
+    // Client project progress tracker:
+    // Clients can fetch a single project ONLY if they know its exact projectCode (`get`),
+    // while enumerating all projects (`list`) and all writes are restricted to Admin.
+    match /projects/{projectCode} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidProject(request.resource.data, projectCode);
+      allow update: if isAdmin() &&
+                       isValidProject(request.resource.data, projectCode) &&
+                       request.resource.data.code == resource.data.code &&
+                       (!('createdAt' in resource.data) ||
+                        request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isAdmin();
+    }
+
+    // Default deny all other collections and paths.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

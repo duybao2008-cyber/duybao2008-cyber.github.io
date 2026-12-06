@@ -163,8 +163,45 @@
     showProject(code);
   }
 
-  $("#lookup").onclick = () =>
-    showProject($("#projectCode").value.trim().toUpperCase());
+  let fbDb = null;
+  let fbMod = null;
+  const initFirebaseIfReady = async () => {
+    if (fbDb) return { db: fbDb, mod: fbMod };
+    if (!window.isFirebaseConfigured || !window.isFirebaseConfigured()) return null;
+    try {
+      const appMod = await import("https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js");
+      const fsMod = await import("https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js");
+      const app = appMod.getApps().length ? appMod.getApps()[0] : appMod.initializeApp(window.FIREBASE_CONFIG);
+      fbDb = fsMod.getFirestore(app);
+      fbMod = fsMod;
+      return { db: fbDb, mod: fbMod };
+    } catch {
+      return null;
+    }
+  };
+
+  async function lookupProject(code) {
+    const upper = code.trim().toUpperCase();
+    if (!upper) return;
+    if (projects[upper]) {
+      showProject(upper);
+      return;
+    }
+    const fb = await initFirebaseIfReady();
+    if (fb) {
+      try {
+        const snap = await fb.mod.getDoc(fb.mod.doc(fb.db, "projects", upper));
+        if (snap.exists()) {
+          projects[upper] = snap.data();
+          showProject(upper);
+          return;
+        }
+      } catch {}
+    }
+    showProject(upper);
+  }
+
+  $("#lookup").onclick = () => lookupProject($("#projectCode").value);
   $$(".chips button").forEach((button) =>
     button.addEventListener("click", () => {
       $("#projectCode").value = button.dataset.code;
@@ -201,30 +238,166 @@
   }
   $("#volume").oninput = estimate;
   $("#speed").onchange = estimate;
+  const selectedServices = new Set();
+  const syncSelectedServices = () => {
+    const names = [...selectedServices].map(
+      (key) => dicts[lang][key] || key,
+    );
+    $("#briefService").value = names.join(", ");
+  };
+  $$(".svc-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const key = chip.dataset.svc;
+      if (selectedServices.has(key)) {
+        selectedServices.delete(key);
+        chip.classList.remove("selected");
+      } else {
+        selectedServices.add(key);
+        chip.classList.add("selected");
+      }
+      syncSelectedServices();
+    });
+  });
+
+  const buildBriefText = () => {
+    syncSelectedServices();
+    const fd = new FormData($("#brief"));
+    const name = (fd.get("name") || "").trim() || "(Chưa nhập tên)";
+    const sender = (fd.get("sender") || "").trim() || "(Chưa nhập liên hệ)";
+    const services =
+      (fd.get("service") || "").trim() ||
+      (lang === "vi" ? "Chưa chọn cụ thể (cần tư vấn)" : "General inquiry");
+    const notes = (fd.get("notes") || "").trim() || "-";
+    const deadline = (fd.get("deadline") || "").trim() || "-";
+    return lang === "vi"
+      ? `Chào Nguyễn Duy Bảo,\n\nHọ tên: ${name}\nLiên hệ (Email/Zalo): ${sender}\nDịch vụ quan tâm: ${services}\nHạn bàn giao mong muốn: ${deadline}\nGhi chú thêm:\n${notes}`
+      : `Hi Nguyen Duy Bao,\n\nName: ${name}\nContact (Email/Zalo): ${sender}\nSelected services: ${services}\nTarget deadline: ${deadline}\nNotes:\n${notes}`;
+  };
+
   $("#useEstimate").onclick = () => {
-    $("#briefService").value = $("#service").value;
+    const selOpt = $("#service").selectedOptions[0];
+    const svcKey = selOpt?.dataset?.i;
+    if (svcKey) {
+      selectedServices.add(svcKey);
+      const chip = $(`.svc-chip[data-svc="${svcKey}"]`);
+      if (chip) chip.classList.add("selected");
+      syncSelectedServices();
+    }
     $("#briefNotes").value =
       `${dicts[lang].volumeLabel}: ${$("#volume").value}\n${dicts[lang].timelineLabel}: ${$("#timeline").textContent}\n${$("#price").textContent}\n`;
     location.hash = "contact";
   };
-  $("#brief").onsubmit = (event) => {
+
+  $("#brief").onsubmit = async (event) => {
     event.preventDefault();
-    const body = [...new FormData(event.target)]
-      .map(([key, value]) => `${key}: ${value}`)
-      .join("\n");
-    location.href = `mailto:duybaodt26112008@gmail.com?subject=${encodeURIComponent("Project inquiry / Free sample")}&body=${encodeURIComponent(body)}`;
-  };
-  $("#copyBrief").onclick = async () => {
-    const body = [...new FormData($("#brief"))]
-      .map(([key, value]) => `${key}: ${value}`)
-      .join("\n");
+    syncSelectedServices();
+    const status = $("#sendStatus");
+    const btn = $("#sendDirect");
+    status.className = "send-status";
+    status.textContent =
+      lang === "vi"
+        ? "Đang gửi yêu cầu trực tiếp tới Nguyễn Duy Bảo..."
+        : "Sending your message directly to Nguyen Duy Bao...";
+    btn.disabled = true;
     try {
-      await navigator.clipboard.writeText(body);
-      toast("Brief copied");
+      const fd = new FormData($("#brief"));
+      const nameVal = String(fd.get("name") || "").trim().slice(0, 120);
+      const contactVal = String(fd.get("sender") || "").trim().slice(0, 160);
+      const servicesVal = String(fd.get("service") || "Tư vấn chung").trim().slice(0, 400);
+      const deadlineVal = String(fd.get("deadline") || "Linh hoạt").trim().slice(0, 120);
+      const notesVal = String(fd.get("notes") || "").trim().slice(0, 2000);
+
+      let savedToFirestore = false;
+      const fb = await initFirebaseIfReady();
+      if (fb && nameVal && contactVal) {
+        try {
+          await fb.mod.addDoc(fb.mod.collection(fb.db, "inquiries"), {
+            name: nameVal,
+            contact: contactVal,
+            services: servicesVal,
+            deadline: deadlineVal,
+            notes: notesVal,
+            status: "new",
+            createdAt: fb.mod.serverTimestamp(),
+          });
+          savedToFirestore = true;
+        } catch {}
+      }
+
+      const payload = {
+        name: nameVal,
+        contact: contactVal,
+        services: servicesVal,
+        deadline: deadlineVal,
+        notes: notesVal,
+        _subject: `Yêu cầu dự án mới từ ${nameVal || "Khách hàng"} (Portfolio)`,
+        _template: "table",
+      };
+      let emailSent = false;
+      try {
+        const res = await fetch(
+          "https://formsubmit.co/ajax/duybaodt26112008@gmail.com",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify(payload),
+          },
+        );
+        emailSent = res.ok;
+      } catch {}
+
+      if (!savedToFirestore && !emailSent) throw new Error("Send failed");
+      status.textContent =
+        lang === "vi"
+          ? "✓ Đã gửi tin nhắn thành công! Duy Bảo sẽ phản hồi bạn trong thời gian sớm nhất."
+          : "✓ Message sent! Duy Bao will reply to you shortly.";
+      toast(lang === "vi" ? "Đã gửi thành công!" : "Message sent!");
+      event.target.reset();
+      selectedServices.clear();
+      $$(".svc-chip").forEach((c) => c.classList.remove("selected"));
+      syncSelectedServices();
     } catch {
-      toast("Select and copy your brief");
+      status.className = "send-status err";
+      status.textContent =
+        lang === "vi"
+          ? "Không gửi tự động được trên máy local — hãy bấm Gmail hoặc Zalo bên dưới để gửi ngay!"
+          : "Direct send unavailable locally — click Gmail or Zalo below to send immediately!";
+    } finally {
+      btn.disabled = false;
     }
   };
+
+  if ($("#sendZalo")) {
+    $("#sendZalo").onclick = async () => {
+      const body = buildBriefText();
+      try {
+        await navigator.clipboard.writeText(body);
+        toast(
+          lang === "vi"
+            ? "Đã chép sẵn nội dung! Chỉ cần Dán (Ctrl+V) vào Zalo."
+            : "Brief copied! Paste it into Zalo chat.",
+        );
+      } catch {
+        toast("Mở Zalo: 0849858323");
+      }
+      window.open("https://zalo.me/0849858323", "_blank", "noopener");
+    };
+  }
+
+  if ($("#copyBrief")) {
+    $("#copyBrief").onclick = async () => {
+      const body = buildBriefText();
+      try {
+        await navigator.clipboard.writeText(body);
+        toast(lang === "vi" ? "Đã sao chép nội dung yêu cầu!" : "Brief copied!");
+      } catch {
+        toast("Select and copy your brief");
+      }
+    };
+  }
   $("#copyEmail").onclick = () =>
     navigator.clipboard
       ?.writeText("duybaodt26112008@gmail.com")

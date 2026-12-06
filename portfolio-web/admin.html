@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Quản trị viên — Nguyễn Duy Bảo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <style>
+    .admin-wrap { max-width: 1120px; margin: 0 auto; padding: 36px 20px 80px; }
+    .admin-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
+    .admin-lock { max-width: 480px; margin: 72px auto; text-align: center; display: grid; gap: 16px; }
+    .admin-tabs { display: flex; gap: 10px; margin-bottom: 22px; flex-wrap: wrap; }
+    .badge-count { background: var(--cyan); color: #070b14; border-radius: 999px; padding: 2px 8px; font-size: .75rem; font-weight: 800; margin-left: 6px; }
+    .inq-list { display: grid; gap: 14px; }
+    .inq-card { display: grid; gap: 10px; }
+    .inq-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    .inq-meta { color: var(--muted); font-size: .82rem; font-family: "JetBrains Mono", monospace; }
+    .inq-services { color: var(--cyan); font-weight: 700; font-size: .88rem; }
+    .inq-notes { background: rgba(7,11,20,.65); border: 1px solid var(--border); border-radius: 10px; padding: 12px; white-space: pre-wrap; font-size: .88rem; }
+    .inq-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .inq-actions select { width: auto; min-width: 150px; }
+    .btn-danger { background: rgba(248,113,113,.15) !important; border: 1px solid rgba(248,113,113,.45) !important; color: #fca5a5 !important; }
+    .proj-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+    .proj-form { display: grid; gap: 12px; }
+    .hidden { display: none !important; }
+    .warn-box { border-color: rgba(245,158,11,.5) !important; background: rgba(245,158,11,.08) !important; }
+    @media (max-width: 850px) { .proj-grid { grid-template-columns: 1fr; } }
+  </style>
+  <script src="./firebase-config.js"></script>
+  <script type="module" src="./admin.js"></script>
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="./index.html">DB<span>.</span> Admin</a>
+    <div class="navright">
+      <a class="button ghost small" href="./index.html">← Về trang Portfolio</a>
+      <button id="signOutBtn" class="button ghost small hidden">Đăng xuất</button>
+    </div>
+  </header>
+
+  <main class="admin-wrap">
+    <section id="setupWarning" class="card warn-box hidden">
+      <h3>Chưa gắn cấu hình Firebase</h3>
+      <p class="muted">Hãy mở <code>portfolio-web/firebase-config.js</code> và dán thông tin <code>firebaseConfig</code> từ Firebase Console để kích hoạt đăng nhập Google và đồng bộ dữ liệu thời gian thực.</p>
+    </section>
+
+    <section id="loginGate" class="card admin-lock">
+      <span class="eyebrow">KHU VỰC QUẢN TRỊ RIÊNG TƯ</span>
+      <h2>Đăng nhập Quản trị viên</h2>
+      <p class="muted">Chỉ duy nhất tài khoản Google <strong>duybaodt26112008@gmail.com</strong> được cấp quyền đọc yêu cầu công việc và cập nhật tiến độ dự án (bảo vệ bởi Firestore Security Rules).</p>
+      <button id="googleLoginBtn" class="button">Đăng nhập bằng Google</button>
+      <p id="authError" class="send-status err"></p>
+    </section>
+
+    <section id="dashboard" class="hidden">
+      <div class="admin-top">
+        <div>
+          <span class="eyebrow">ADMIN PORTAL · ĐÃ XÁC THỰC</span>
+          <h1>Quản lý Yêu cầu &amp; Tiến độ Dự án</h1>
+          <p class="muted" id="adminEmailLabel"></p>
+        </div>
+      </div>
+
+      <div class="admin-tabs">
+        <button class="tab active" data-panel="inquiriesPanel">Yêu cầu công việc <span id="newCount" class="badge-count">0</span></button>
+        <button class="tab" data-panel="projectsPanel">Quản lý Tiến độ Khách hàng</button>
+      </div>
+
+      <div id="inquiriesPanel">
+        <div id="inquiriesList" class="inq-list">
+          <div class="card muted">Đang tải danh sách yêu cầu công việc...</div>
+        </div>
+      </div>
+
+      <div id="projectsPanel" class="hidden">
+        <div class="proj-grid">
+          <form id="projectForm" class="card proj-form">
+            <h3>Tạo / Cập nhật Mã Tiến Độ Khách Hàng</h3>
+            <label>Mã dự án (VD: DB-2026-01)<input name="code" required placeholder="DB-2026-01" /></label>
+            <label>Tên dự án (Tiếng Việt)<input name="titleVi" required placeholder="Dịch 30 chương Webtoon Hàn–Việt" /></label>
+            <label>Tên dự án (Tiếng Anh)<input name="titleEn" required placeholder="Webtoon Localization (30 Chapters)" /></label>
+            <label>Nhãn khách hàng (không ghi SĐT/Email)<input name="client" required placeholder="Khách hàng #01" /></label>
+            <label>Hạng mục<input name="category" required value="Bản địa hóa & Điều phối AI" /></label>
+            <div class="form-row">
+              <label>Tiến độ (%)<input name="progress" type="number" min="0" max="100" value="25" required /></label>
+              <label>Chặng hiện tại (1–4)<select name="currentStage"><option value="1">1 · Tiếp nhận &amp; Glossary</option><option value="2">2 · Điều phối AI</option><option value="3">3 · Hiệu đính 100%</option><option value="4">4 · Bàn giao 2 cột</option></select></label>
+            </div>
+            <div class="form-row">
+              <label>Đã xong (số lượng)<input name="completedUnits" type="number" min="0" value="5" required /></label>
+              <label>Tổng khối lượng<input name="totalUnits" type="number" min="1" value="20" required /></label>
+            </div>
+            <div class="form-row">
+              <label>Đơn vị (VD: chương / SKU / bài)<input name="unitLabel" value="chương" required /></label>
+              <label>Hạn bàn giao<input name="deadline" placeholder="2026-12-20" required /></label>
+            </div>
+            <label>Ghi chú mốc mới nhất<input name="logNote" placeholder="VD: Đã hoàn tất Glossary và 5 chương đầu." /></label>
+            <button type="submit" class="button">Lưu &amp; Cập nhật tiến độ</button>
+            <div id="projStatus" class="send-status"></div>
+          </form>
+
+          <div class="inq-list" id="projectsList">
+            <div class="card muted">Đang tải danh sách dự án...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
