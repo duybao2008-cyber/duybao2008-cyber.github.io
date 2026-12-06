@@ -293,12 +293,16 @@
     syncSelectedServices();
     const status = $("#sendStatus");
     const btn = $("#sendDirect");
-    status.className = "send-status";
+    const defaultBtnText =
+      btn.dataset.defaultLabel || btn.textContent.trim();
+    btn.dataset.defaultLabel = defaultBtnText;
+    status.className = "send-status sending";
     status.textContent =
       lang === "vi"
-        ? "Đang gửi yêu cầu trực tiếp tới Nguyễn Duy Bảo..."
-        : "Sending your message directly to Nguyen Duy Bao...";
+        ? "⏳ Đang gửi yêu cầu trực tiếp tới Nguyễn Duy Bảo..."
+        : "⏳ Sending your message directly to Nguyen Duy Bao...";
     btn.disabled = true;
+    btn.textContent = lang === "vi" ? "Đang gửi..." : "Sending...";
     try {
       const fd = new FormData($("#brief"));
       const nameVal = String(fd.get("name") || "").trim().slice(0, 120);
@@ -307,19 +311,30 @@
       const deadlineVal = String(fd.get("deadline") || "Linh hoạt").trim().slice(0, 120);
       const notesVal = String(fd.get("notes") || "").trim().slice(0, 2000);
 
+      const withTimeout = (promise, ms) =>
+        Promise.race([
+          promise,
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("timeout")), ms),
+          ),
+        ]);
+
       let savedToFirestore = false;
       const fb = await initFirebaseIfReady();
       if (fb && nameVal && contactVal) {
         try {
-          await fb.mod.addDoc(fb.mod.collection(fb.db, "inquiries"), {
-            name: nameVal,
-            contact: contactVal,
-            services: servicesVal,
-            deadline: deadlineVal,
-            notes: notesVal,
-            status: "new",
-            createdAt: fb.mod.serverTimestamp(),
-          });
+          await withTimeout(
+            fb.mod.addDoc(fb.mod.collection(fb.db, "inquiries"), {
+              name: nameVal,
+              contact: contactVal,
+              services: servicesVal,
+              deadline: deadlineVal,
+              notes: notesVal,
+              status: "new",
+              createdAt: fb.mod.serverTimestamp(),
+            }),
+            6000,
+          );
           savedToFirestore = true;
         } catch {}
       }
@@ -333,38 +348,69 @@
         _subject: `Yêu cầu dự án mới từ ${nameVal || "Khách hàng"} (Portfolio)`,
         _template: "table",
       };
-      let emailSent = false;
-      try {
-        const res = await fetch(
-          "https://formsubmit.co/ajax/duybaodt26112008@gmail.com",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
+
+      const sendEmailNotification = async () => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 5000);
+        try {
+          const res = await fetch(
+            "https://formsubmit.co/ajax/duybaodt26112008@gmail.com",
+            {
+              method: "POST",
+              keepalive: true,
+              signal: ctrl.signal,
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+              },
+              body: JSON.stringify(payload),
             },
-            body: JSON.stringify(payload),
-          },
-        );
-        emailSent = res.ok;
-      } catch {}
+          );
+          return res.ok;
+        } catch {
+          return false;
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
+      let emailSent = false;
+      if (savedToFirestore) {
+        // Fire email notification in background so client gets instant confirmation
+        sendEmailNotification();
+      } else {
+        emailSent = await sendEmailNotification();
+      }
 
       if (!savedToFirestore && !emailSent) throw new Error("Send failed");
+
+      const sentTime = new Date().toLocaleTimeString(
+        lang === "vi" ? "vi-VN" : "en-US",
+        { hour: "2-digit", minute: "2-digit" },
+      );
+      status.className = "send-status ok-box";
       status.textContent =
         lang === "vi"
-          ? "✓ Đã gửi tin nhắn thành công! Duy Bảo sẽ phản hồi bạn trong thời gian sớm nhất."
-          : "✓ Message sent! Duy Bao will reply to you shortly.";
-      toast(lang === "vi" ? "Đã gửi thành công!" : "Message sent!");
+          ? `✓ Đã gửi yêu cầu thành công lúc ${sentTime}! Tin nhắn của ${nameVal || "bạn"} đã được chuyển trực tiếp tới Nguyễn Duy Bảo. Mình sẽ phản hồi qua ${contactVal || "thông tin bạn để lại"} trong thời gian sớm nhất.`
+          : `✓ Request sent successfully at ${sentTime}! Your message (${nameVal || "Client"}) has been delivered directly to Nguyen Duy Bao. I will reply via ${contactVal || "your contact"} shortly.`;
+      toast(lang === "vi" ? "✓ Đã gửi yêu cầu thành công!" : "✓ Message sent!");
+      btn.textContent =
+        lang === "vi" ? "✓ Đã gửi thành công!" : "✓ Sent!";
+      clearTimeout(btn._resetTimer);
+      btn._resetTimer = setTimeout(() => {
+        btn.textContent = dicts[lang]?.sendDirect || defaultBtnText;
+      }, 3500);
       event.target.reset();
       selectedServices.clear();
       $$(".svc-chip").forEach((c) => c.classList.remove("selected"));
       syncSelectedServices();
     } catch {
-      status.className = "send-status err";
+      status.className = "send-status err-box";
       status.textContent =
         lang === "vi"
-          ? "Không gửi tự động được trên máy local — hãy bấm Gmail hoặc Zalo bên dưới để gửi ngay!"
-          : "Direct send unavailable locally — click Gmail or Zalo below to send immediately!";
+          ? "✕ Gửi chưa thành công do kết nối mạng. Bạn vui lòng bấm thử lại hoặc nhắn trực tiếp qua Gmail / Zalo ở cột bên trái nhé!"
+          : "✕ Could not send due to a network issue. Please retry or reach out directly via Gmail / Zalo on the left!";
+      btn.textContent = dicts[lang]?.sendDirect || defaultBtnText;
     } finally {
       btn.disabled = false;
     }

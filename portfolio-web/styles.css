@@ -179,8 +179,21 @@ footer { padding-block: 32px; border-top: 1px solid var(--border); color: var(--
   cursor: pointer; transition: border-color .18s ease, color .18s ease;
 }
 .mail-chip:hover { border-color: var(--cyan); color: var(--cyan); }
-.send-status { font-size: .84rem; font-weight: 600; min-height: 20px; color: var(--green); }
-.send-status.err { color: var(--red); }
+.send-status { font-size: .84rem; font-weight: 600; min-height: 20px; color: var(--green); line-height: 1.5; }
+.send-status.sending { color: var(--cyan); }
+.send-status.ok-box {
+  padding: 12px 14px; border-radius: 12px;
+  border: 1px solid rgba(52, 211, 153, .55);
+  background: rgba(16, 185, 129, .12);
+  color: #6ee7b7;
+  box-shadow: 0 0 20px rgba(16, 185, 129, .14);
+}
+.send-status.err, .send-status.err-box { color: #fca5a5; }
+.send-status.err-box {
+  padding: 12px 14px; border-radius: 12px;
+  border: 1px solid rgba(248, 113, 113, .55);
+  background: rgba(239, 68, 68, .12);
+}
 @media (max-width: 650px) {
   .form-row, .service-picker { grid-template-columns: 1fr; }
 }

@@ -36,6 +36,89 @@ if (!window.isFirebaseConfigured || !window.isFirebaseConfigured()) {
 
   let unsubInquiries = null;
   let unsubProjects = null;
+  let audioCtx = null;
+  let bellEnabled = localStorage.getItem("admin_bell_enabled") !== "false";
+  const knownInquiryIds = new Set();
+  let initialLoad = true;
+
+  const bellToggleBtn = $("#bellToggleBtn");
+  const testBellBtn = $("#testBellBtn");
+  const adminToast = $("#adminToast");
+
+  const updateBellUi = () => {
+    if (!bellToggleBtn) return;
+    bellToggleBtn.textContent = bellEnabled ? "🔔 Chuông: BẬT" : "🔕 Chuông: TẮT";
+    bellToggleBtn.classList.toggle("bell-btn-on", bellEnabled);
+  };
+  updateBellUi();
+
+  const ensureAudio = async () => {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!audioCtx) audioCtx = new AudioCtx();
+    if (audioCtx.state === "suspended") {
+      try { await audioCtx.resume(); } catch {}
+    }
+    return audioCtx;
+  };
+
+  const playBellChime = async () => {
+    try {
+      const ctx = await ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      [880, 1174.66].forEach((freq, idx) => {
+        const start = now + idx * 0.22;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.22, start + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.65);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.68);
+      });
+    } catch {}
+  };
+
+  const showAdminToast = (msg) => {
+    if (!adminToast) return;
+    adminToast.textContent = msg;
+    adminToast.classList.add("show");
+    clearTimeout(adminToast._timer);
+    adminToast._timer = setTimeout(() => adminToast.classList.remove("show"), 6000);
+  };
+
+  if (bellToggleBtn) {
+    bellToggleBtn.onclick = async () => {
+      await ensureAudio();
+      bellEnabled = !bellEnabled;
+      localStorage.setItem("admin_bell_enabled", String(bellEnabled));
+      updateBellUi();
+      if (bellEnabled) {
+        playBellChime();
+        showAdminToast("🔔 Đã bật chuông thông báo khi có khách mới!");
+        if (typeof Notification !== "undefined" && Notification.permission === "default") {
+          Notification.requestPermission().catch(() => {});
+        }
+      } else {
+        showAdminToast("🔕 Đã tạm tắt chuông thông báo.");
+      }
+    };
+  }
+
+  if (testBellBtn) {
+    testBellBtn.onclick = async () => {
+      await playBellChime();
+      showAdminToast("🔔 Ting-tong! Chuông thông báo khách mới đang hoạt động.");
+      if (typeof Notification !== "undefined" && Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
+      }
+    };
+  }
 
   $("#googleLoginBtn").onclick = async () => {
     $("#authError").textContent = "";
@@ -69,10 +152,37 @@ if (!window.isFirebaseConfigured || !window.isFirebaseConfigured()) {
     String(str ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   function startListeners() {
+    knownInquiryIds.clear();
+    initialLoad = true;
     const qInq = query(collection(db, "inquiries"), orderBy("createdAt", "desc"));
     unsubInquiries = onSnapshot(qInq, (snap) => {
       const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      $("#newCount").textContent = items.filter((x) => x.status === "new").length;
+      const newCount = items.filter((x) => x.status === "new").length;
+      $("#newCount").textContent = newCount;
+      document.title =
+        newCount > 0
+          ? `(${newCount} mới) Quản trị viên — Nguyễn Duy Bảo`
+          : "Quản trị viên — Nguyễn Duy Bảo";
+
+      if (initialLoad) {
+        items.forEach((item) => knownInquiryIds.add(item.id));
+        initialLoad = false;
+      } else {
+        const addedNew = items.filter(
+          (item) => !knownInquiryIds.has(item.id) && item.status === "new",
+        );
+        if (addedNew.length) {
+          const latest = addedNew[0];
+          const detail = `${latest.name || "Khách hàng"} — ${latest.services || "Tư vấn chung"}`;
+          if (bellEnabled) playBellChime();
+          showAdminToast(`🔔 Yêu cầu mới: ${detail}`);
+          if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+            new Notification("Yêu cầu công việc mới!", { body: detail });
+          }
+        }
+        items.forEach((item) => knownInquiryIds.add(item.id));
+      }
+
       if (!items.length) {
         $("#inquiriesList").innerHTML = '<div class="card muted">Chưa có yêu cầu công việc nào.</div>';
         return;
