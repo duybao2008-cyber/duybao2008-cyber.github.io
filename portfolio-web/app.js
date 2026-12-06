@@ -349,9 +349,9 @@
         _template: "table",
       };
 
-      const sendEmailNotification = async () => {
+      const sendEmailNotification = async (timeoutMs = 25000) => {
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 5000);
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
         try {
           const res = await fetch(
             "https://formsubmit.co/ajax/duybaodt26112008@gmail.com",
@@ -376,10 +376,10 @@
 
       let emailSent = false;
       if (savedToFirestore) {
-        // Fire email notification in background so client gets instant confirmation
-        sendEmailNotification();
+        // Fire email notification in background with generous timeout so FormSubmit completes
+        sendEmailNotification(25000);
       } else {
-        emailSent = await sendEmailNotification();
+        emailSent = await sendEmailNotification(12000);
       }
 
       if (!savedToFirestore && !emailSent) throw new Error("Send failed");
