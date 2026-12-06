@@ -240,9 +240,10 @@
   $("#speed").onchange = estimate;
   const selectedServices = new Set();
   const syncSelectedServices = () => {
-    const names = [...selectedServices].map(
-      (key) => dicts[lang][key] || key,
-    );
+    const names = [...selectedServices].map((key) => {
+      const chip = $(`.svc-chip[data-svc="${key}"]`);
+      return dicts[lang]?.[key] || chip?.textContent?.trim() || key;
+    });
     $("#briefService").value = names.join(", ");
   };
   $$(".svc-chip").forEach((chip) => {
@@ -349,16 +350,12 @@
         _template: "table",
       };
 
-      const sendEmailNotification = async (timeoutMs = 25000) => {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      const sendEmailNotification = async () => {
         try {
           const res = await fetch(
             "https://formsubmit.co/ajax/duybaodt26112008@gmail.com",
             {
               method: "POST",
-              keepalive: true,
-              signal: ctrl.signal,
               headers: {
                 "Content-Type": "application/json",
                 Accept: "application/json",
@@ -369,17 +366,15 @@
           return res.ok;
         } catch {
           return false;
-        } finally {
-          clearTimeout(timer);
         }
       };
 
       let emailSent = false;
       if (savedToFirestore) {
-        // Fire email notification in background with generous timeout so FormSubmit completes
-        sendEmailNotification(25000);
+        // Fire email notification in background (no keepalive/abort so FormSubmit always completes)
+        sendEmailNotification();
       } else {
-        emailSent = await sendEmailNotification(12000);
+        emailSent = await sendEmailNotification();
       }
 
       if (!savedToFirestore && !emailSent) throw new Error("Send failed");
